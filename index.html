@@ -1254,11 +1254,13 @@ function limpiarParaCSV(fila){
   }
   return out;
 }
+// Datos siempre en MAYÚSCULA en los archivos descargados (los nombres de columna no cambian)
+function enMayus(o){const r={};for(const k in o){const v=o[k];r[k]=typeof v==='string'?v.toUpperCase():v;}return r;}
 function descargarCSV(tipo){
   const data=tipo==='completo'?reporteCompleto:tipo==='nuevos'?reporteNuevos:reporteAtencion;
   if(!data||!data.length){alert('No hay datos.');return;}
   const cols=Object.keys(data[0]).filter(k=>!k.startsWith('_'));
-  const csv=[cols.join('|'),...data.map(f=>{const l=limpiarParaCSV(f);return cols.map(c=>l[c]||'').join('|');})].join('\n');
+  const csv=[cols.join('|'),...data.map(f=>{const l=limpiarParaCSV(f);return cols.map(c=>String(l[c]||'').toUpperCase()).join('|');})].join('\n');
   const entidad=document.getElementById('cfg-entidad').value||'CONTRATACION';
   const hoy=new Date(); // fecha local (no UTC) para que el nombre no se corra un día en la noche
   const fecha=`${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,'0')}${String(hoy.getDate()).padStart(2,'0')}`;
@@ -1325,7 +1327,7 @@ function descargarExcel(){
   const wb=XLSX.utils.book_new();
   [[reporteCompleto,'APPUI Completo'],[reporteNuevos,'Nuevos'],[reporteAtencion,'Requieren Atención']].forEach(([data,nombre])=>{
     if(!data.length)return;
-    const ws=XLSX.utils.json_to_sheet(data.map(limpiarParaCSV));
+    const ws=XLSX.utils.json_to_sheet(data.map(f=>enMayus(limpiarParaCSV(f))));
     const cols=Object.keys(data[0]).filter(k=>!k.startsWith('_'));
     ws['!cols']=cols.map(c=>({wch:c==='objetoContrato'||c==='nombreContratista'?40:16}));
     XLSX.utils.book_append_sheet(wb,ws,nombre);
@@ -1334,7 +1336,7 @@ function descargarExcel(){
   if(pendData){
     // Hoja aparte con los contratos que aún no están en datos abiertos (solo si se cargó el Excel del robot)
     const colsP=[...COLS_PEND,'No CONTRATO INTERNO','SECTORIAL','Nota'];
-    const wsP=XLSX.utils.json_to_sheet(reportePendientes,{header:colsP});
+    const wsP=XLSX.utils.json_to_sheet(reportePendientes.map(enMayus),{header:colsP});
     wsP['!cols']=colsP.map(c=>({wch:c==='Proveedor'||c==='Proceso de Contratación'||c==='Nota'?36:20}));
     XLSX.utils.book_append_sheet(wb,wsP,'Pendientes SECOP');
     resumen.push({campo:'Pendientes SECOP II',valor:reportePendientes.length});
