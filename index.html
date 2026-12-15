@@ -277,23 +277,10 @@ td[contenteditable="true"]:focus{outline:1px solid var(--accent);background:rgba
     </select>
   </div>
 
-  <div class="config-panel">
-    <div class="config-item">
-      <label>Supervisores a excluir (Riesgo)</label>
-      <input type="text" id="cfg-supervisores" value="OROZCO,PANA">
-      <div class="config-hint">Palabras clave en nombre del supervisor</div>
-    </div>
-    <div class="config-item">
-      <label>Vigencia</label>
-      <input type="text" id="cfg-vigencia" value="2026">
-      <div class="config-hint">Año del reporte</div>
-    </div>
-    <div class="config-item">
-      <label>Nombre para el archivo</label>
-      <input type="text" id="cfg-entidad" value="GOBERNACION_GUAJIRA">
-      <div class="config-hint">Prefijo del CSV descargado</div>
-    </div>
-  </div>
+  <!-- Configuración fija (sin recuadro en pantalla): la usa el código -->
+  <input type="hidden" id="cfg-supervisores" value="OROZCO,PANA">
+  <input type="hidden" id="cfg-vigencia" value="2026">
+  <input type="hidden" id="cfg-entidad" value="GOBERNACION_GUAJIRA">
 
   <button class="process-btn" id="btn-process" onclick="procesar()" disabled>⚡ Generar reporte APPUI</button>
 
