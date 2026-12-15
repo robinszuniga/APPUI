@@ -786,7 +786,7 @@ function listaAPPUI(val){
 function sinNoAplica(val){const s=String(val||'').trim();return /^(n\s*\/?\s*a|no\s+aplica|ningun[oa]?|-+)$/i.test(s)?'':s;}
 // Deja solo los códigos BPIN (10 o más dígitos), separados por coma y sin espacios; si no hay, 0
 function codigosBPIN(val){const c=String(val||'').match(/\d{10,}/g);return c?c.join(','):'0';}
-function plazoADias(val){if(!val)return'0';const s=String(val).trim();let m=s.match(/(\d+)\s*[Mm]es/i);if(m)return String(parseInt(m[1])*30);m=s.match(/(\d+)\s*[Dd]ia/i);if(m)return m[1];if(/^\d+$/.test(s))return s;return'0';}
+function plazoADias(val){if(!val)return'0';const s=String(val).trim();let m=s.match(/(\d+)\s*A[ñn]o/i);if(m)return String(parseInt(m[1])*365);m=s.match(/(\d+)\s*Semana/i);if(m)return String(parseInt(m[1])*7);m=s.match(/(\d+)\s*[Mm]es/i);if(m)return String(parseInt(m[1])*30);m=s.match(/(\d+)\s*[Dd]ia/i);if(m)return m[1];if(/^\d+$/.test(s))return s;return'0';}
 function clean(v){const s=String(v||'').trim();return(s==='nan'||s==='NaN'||s==='undefined')?'':s;}
 function log(msg,tipo=''){const box=document.getElementById('log-box');const line=document.createElement('div');line.className='log-line '+tipo;line.textContent='› '+msg;box.appendChild(line);box.scrollTop=box.scrollHeight;}
 function setProgress(pct,label){document.getElementById('progress-fill').style.width=pct+'%';document.getElementById('progress-label').textContent=label;}
@@ -1005,6 +1005,12 @@ async function procesar() {
     sectorCount[sectorFinal]=(sectorCount[sectorFinal]||0)+1;
     // Si SECOP no trae el documento del contratista (consorcios), se toma el del Sheet sin dígito de verificación
     const docSheet=r('IDENTIFICACION').replace(/-\d$/,'').replace(/[^0-9]/g,'');
+    // Consorcios, uniones temporales y empresas: SECOP a veces dice "No Definido"; APPUI exige NIT (7), no cédula (1)
+    const esJuridica=clean(row['es_grupo']||row['Es Grupo'])==='Si'||/CONSORCIO|UNI[OÓ]N TEMPORAL|\bS\.?A\.?S\b|\bLTDA\b|FUNDACI[OÓ]N|CORPORACI[OÓ]N|ASOCIACI[OÓ]N|INSTITUTO|E\.?S\.?E\b|COOPERATIVA/i.test(nombreC);
+    const tipoDocNum=String(mapear(tipoDoc,TIPO_DOC_MAP)||(esJuridica?'7':'1'));
+    // APPUI pide el NIT SIN dígito de verificación: SECOP y el Sheet a veces lo traen pegado (10 dígitos)
+    let identFinal=nit||docSheet;
+    if(tipoDocNum==='7'&&identFinal.length===10)identFinal=identFinal.slice(0,9);
 
     const fila={
       idContrato:internoSheet||codigoAPPUI(secop),
@@ -1019,8 +1025,8 @@ async function procesar() {
       ordenEntidadContratista:'4',
       proyectos:codigosBPIN(r('NUMERO CODIGO BPIN')),
       sectorContrato:sectorFinal,
-      tipoIdentificacionContratista:mapear(tipoDoc,TIPO_DOC_MAP)||'1',
-      identificacionContratista:nit||docSheet,
+      tipoIdentificacionContratista:tipoDocNum,
+      identificacionContratista:identFinal,
       nombreContratista:nombreC,
       anticipoContrato:anticipo?'SI':'NO',
       valorPagadoAnticipo:amortizado||'0',
