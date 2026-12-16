@@ -152,7 +152,7 @@ td[contenteditable="true"]:focus{outline:1px solid var(--accent);background:rgba
 <div class="header">
   <div class="header-icon">📋</div>
   <div><h1>APPUI Procesador</h1><span>Gobernación de La Guajira — DIARI / Contraloría General</span></div>
-  <div class="badge">v6.1 · 16 dic 2026</div>
+  <div class="badge">v6.2 · 16 dic 2026</div>
 </div>
 
 <div class="main">
@@ -1340,13 +1340,17 @@ function descargarCSV(tipo){
   const cols=Object.keys(data[0]).filter(k=>!k.startsWith('_'));
   const csv=[cols.join('|'),...data.map(f=>{const l=limpiarParaCSV(f);return cols.map(c=>String(l[c]||'').toUpperCase()).join('|');})].join('\n');
   const entidad=document.getElementById('cfg-entidad').value||'CONTRATACION';
-  const hoy=new Date(); // fecha local (no UTC) para que el nombre no se corra un día en la noche
-  const fecha=`${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,'0')}${String(hoy.getDate()).padStart(2,'0')}`;
   const suf=tipo==='nuevos'?'_NUEVOS':tipo==='atencion'?'_ATENCION':'';
-  const mes=_mesReporte?`_${_mesReporte}`:''; // el nombre dice el periodo: MES_2026-09 o ACUMULADO_2026-09
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/plain;charset=utf-8'}));
-  a.download=`${entidad}${suf}${mes}_${fecha}.csv`;a.click();
+  a.download=nombreDescarga(entidad+suf)+'.csv';a.click();
+}
+// Nombre de los archivos: el periodo elegido (GOBERNACION_GUAJIRA_MES_2026-11_APPUI);
+// sin periodo elegido, la fecha de hoy como antes
+function nombreDescarga(base){
+  if(_mesReporte)return`${base}_${_mesReporte}_APPUI`;
+  const hoy=new Date(); // fecha local (no UTC) para que el nombre no se corra un día en la noche
+  return`${base}_APPUI_${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,'0')}${String(hoy.getDate()).padStart(2,'0')}`;
 }
 
 // ─── Reporte en un clic ───────────────────────────────────
@@ -1422,7 +1426,7 @@ function descargarExcel(){
   const ws4=XLSX.utils.json_to_sheet(resumen);
   XLSX.utils.book_append_sheet(wb,ws4,'Resumen');
   const entidad=document.getElementById('cfg-entidad').value||'CONTRATACION';
-  XLSX.writeFile(wb,`${entidad}_APPUI_REVISION_${new Date().toISOString().slice(0,10).replace(/-/g,'')}.xlsx`);
+  XLSX.writeFile(wb,nombreDescarga(entidad)+'.xlsx');
 }
 </script>
 </body>
