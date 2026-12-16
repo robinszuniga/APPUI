@@ -216,7 +216,7 @@ td[contenteditable="true"]:focus{outline:1px solid var(--accent);background:rgba
       <div class="source-icon" style="background:rgba(240,165,0,0.15);">⚡</div>
       <div>
         <div class="source-title">Reporte en un clic</div>
-        <div class="source-sub">Contratos del año firmados o iniciados en el periodo · descarga el CSV listo para APPUI</div>
+        <div class="source-sub">Contratos firmados en el periodo · descarga el CSV listo para APPUI</div>
       </div>
     </div>
     <div class="input-row" style="flex-wrap:wrap;">
@@ -526,12 +526,13 @@ async function cargarDatosAPI(nit, anio, onProgress, mes, mesDesde) {
   const fechaHasta = `${anio}-12-31T23:59:59.999`;
   let where = `nit_entidad='${nit}' AND fecha_de_firma>='${fechaDesde}' AND fecha_de_firma<='${fechaHasta}'`;
   if (mes) {
-    // Reporte de un periodo: contratos firmados O iniciados entre mesDesde y mes (un solo mes si no se da mesDesde)
+    // Reporte de un periodo: contratos FIRMADOS entre mesDesde y mes (un solo mes si no se da mesDesde).
+    // Un contrato se reporta el mes en que se firma; si se incluyera también por fecha de inicio saldría repetido.
     const mm = String(mes).padStart(2,'0');
     const ultimoDia = String(new Date(anio, mes, 0).getDate()).padStart(2,'0');
     const d1 = `${anio}-${String(mesDesde||mes).padStart(2,'0')}-01T00:00:00.000`, d2 = `${anio}-${mm}-${ultimoDia}T23:59:59.999`;
     // Solo contratos firmados en ese mismo año (los firmados el año anterior no están en el Requerimiento de este año)
-    where = `nit_entidad='${nit}' AND fecha_de_firma>='${fechaDesde}' AND ((fecha_de_firma>='${d1}' AND fecha_de_firma<='${d2}') OR (fecha_de_inicio_del_contrato>='${d1}' AND fecha_de_inicio_del_contrato<='${d2}'))`;
+    where = `nit_entidad='${nit}' AND fecha_de_firma>='${d1}' AND fecha_de_firma<='${d2}'`;
   }
   while (true) {
     onProgress(`Descargando contratos desde API... (${todos.length} descargados)`);
@@ -711,6 +712,8 @@ function buscarRecurso(row,...claves){
   return'0';
 }
 // Compara sin tildes: "PLANEACIÓN" = "PLANEACION"
+// Texto para comparar objetos: sin tildes, sin signos ni espacios
+function textoComparable(s){return sinTildes(String(s||'').toUpperCase()).replace(/[^A-Z0-9]/g,'');}
 function sinTildes(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
 function mapear(val,mapa){if(!val)return'';const k=sinTildes(String(val).trim().toUpperCase());for(const[key,v]of Object.entries(mapa)){if(sinTildes(key)===k)return String(v);}for(const[key,v]of Object.entries(mapa)){if(k.includes(sinTildes(key)))return String(v);}return'';}
 function normFecha(val){
@@ -868,6 +871,9 @@ async function procesar() {
   // reqNitFilas: todas las filas del contratista con el ID SECOP que traen escrito (para rescatar por fecha de firma).
   // reqProceso: filas por número de proceso ("N° PROCESO DE CONTRATACIÓN"), para cruzar con el número de proceso de SECOP.
   const reqSecop={}, reqNitLibres={}, reqNitFilas={}, reqProceso={}, secopRiesgo=new Set();
+  // Interventorías del año (del Sheet): su objeto repite el de la obra que vigilan
+  const interventorias=reqObjs.filter(x=>/INTERVENTOR/i.test(sinTildes(clean(x['TIPO DE CONTRATO'])+' '+clean(x['OBJETO']).slice(0,40))))
+    .map(x=>({id:(clean(x['ID DEL CONTRATO SECOP']).toUpperCase().match(/CO1\.PCCNTR\.\d+/)||[''])[0],obj:textoComparable(x['OBJETO'])})).filter(x=>x.id&&x.obj);
   for(const row of reqObjs){
     const nit=clean(row['IDENTIFICACION']).replace(/[^0-9]/g,'');
     const secopTxt=clean(row['ID DEL CONTRATO SECOP']).toUpperCase();
@@ -996,7 +1002,7 @@ async function procesar() {
     const tipoContrato=getDA('Tipo de Contrato','tipo_de_contrato');
     const modalidad=getDA('Modalidad de Contratacion','modalidad_de_contratacion');
     const fechaFirma=normFecha(row['Fecha de Firma']||row['fecha_de_firma']||'')||fechaSheet(r('FECHA SUSCRIPCION CONTRATO'));
-    const objeto=getDA('Objeto del Contrato','objeto_del_contrato');
+    const objetoSecop=getDA('Objeto del Contrato','objeto_del_contrato');
     let fechaInicio=normFecha(row['Fecha de Inicio del Contrato']||row['fecha_de_inicio_del_contrato']||'');
     const duracion=getDA('Duración del contrato','duraci_n_del_contrato');
     const fechaFin=row['Fecha de Fin del Contrato']||row['fecha_de_fin_del_contrato']||'';
@@ -1052,6 +1058,17 @@ async function procesar() {
     let identFinal=nit||docSheet;
     if(tipoDocNum==='7'&&identFinal.length===10)identFinal=identFinal.slice(0,9);
 
+    // Datos abiertos corta el objeto: si el del Sheet empieza igual y es más largo, se usa el del Sheet
+    const objetoSheet=r('OBJETO'), cmpS=textoComparable(objetoSecop), cmpH=textoComparable(objetoSheet);
+    const objetoCortado=!!cmpS&&cmpH.length>cmpS.length&&cmpH.startsWith(cmpS.slice(0,Math.min(60,cmpS.length)));
+    const objeto=(objetoCortado?objetoSheet:objetoSecop).replace(/\s+/g,' ').trim().slice(0,3000);
+    // Obra: se busca la interventoría cuyo objeto contiene el de la obra y se reporta su ID SECOP
+    let interventoria='0';
+    if(/^OBRA/i.test(tipoContrato)){
+      const clave=textoComparable(objeto).slice(0,120);
+      const iv=clave.length>=40&&interventorias.find(x=>x.id!==secop&&x.obj.includes(clave));
+      if(iv)interventoria=iv.id;
+    }
     const fila={
       idContrato:internoSheet||codigoAPPUI(secop),
       lineaProyecto:'NO APLICA',
@@ -1059,7 +1076,7 @@ async function procesar() {
       idContratoSecop:secop,
       tipoContrato,
       modalidad:mapear(modalidad,MODALIDAD_MAP)||'13',
-      interventoria:'0',
+      interventoria,
       esConvenioInterAdministrativo:esConvenio?'SI':'NO',
       numeroContratoInternoConvenio:esConvenio?(codigoAPPUI(r('N° PROCESO DE CONTRATACIÓN'))||'0'):'0',
       ordenEntidadContratista:'4',
@@ -1103,7 +1120,8 @@ async function procesar() {
       ||(!!prorrogaTxt&&!prorrogaDias)||(hayAdicion&&!adicValor) // prórroga o adición que no se pudo leer
       ||(parseFloat(fila.valorTotalSGR)>0&&fila.proyectos==='0')||bpinIlegible(r('NUMERO CODIGO BPIN')) // SGR sin BPIN
       ||(estadoNum==='1'&&ft>'1901'&&ft<new Date().toISOString().slice(0,10)) // terminó y SECOP sigue 'En ejecución'
-      ||(!!fechaInicio&&ft>'1901'&&ft<=fechaInicio); // SECOP con terminación igual o anterior al inicio
+      ||(!!fechaInicio&&ft>'1901'&&ft<=fechaInicio) // SECOP con terminación igual o anterior al inicio
+      ||(/^OBRA/i.test(tipoContrato)&&interventoria==='0'); // obra sin interventoría encontrada
     if(sectorProvisional||idProvisional)filasManual++;
     const tieneVacio=Object.entries(fila).filter(([k])=>!k.startsWith('_')).some(([k,v])=>!v&&k!=='lineaProyecto'&&k!=='observaciones'&&k!=='fechaPagoAnticipo');
     if(tieneVacio)filasVacias++;
@@ -1363,7 +1381,7 @@ async function reporteMesUnClic(){
     reporteCompleto=[];
     await procesar();
     if(_errorProceso)throw new Error('No se pudo descargar de SECOP II: '+_errorProceso);
-    if(!reporteCompleto.length)throw new Error(`No hay contratos firmados o iniciados en ${periodo}.`);
+    if(!reporteCompleto.length)throw new Error(`No hay contratos firmados en ${periodo}.`);
     const sinCruce=reporteCompleto.filter(r=>!r._tieneCruce).length;
     if(sinCruce===reporteCompleto.length)
       throw new Error(`Ninguno de los ${reporteCompleto.length} contratos cruzó con el Google Sheet, así que no se descargó. Revisa el Sheet; el detalle está abajo.`);
