@@ -773,7 +773,29 @@ function listaAPPUI(val){
 // "N/A", "NO APLICA" o vacío → '' (para que quede el 0 que pide APPUI)
 function sinNoAplica(val){const s=String(val||'').trim();return /^(n\s*\/?\s*a|no\s+aplica|ningun[oa]?|-+)$/i.test(s)?'':s;}
 // Deja solo los códigos BPIN (10 o más dígitos), separados por coma y sin espacios; si no hay, 0
-function codigosBPIN(val){const c=String(val||'').match(/\d{10,}/g);return c?c.join(','):'0';}
+function codigosBPIN(val){
+  let s=String(val||'').trim();
+  // "2.026.002.440.008" (puntos o comas de miles) → "2026002440008"
+  if(/^\d{1,3}([.,]\d{3}){3,}$/.test(s))s=s.replace(/[.,]/g,'');
+  // Notación científica del Sheet: "2,026002440008E+12" → "2026002440008" (solo si no se perdieron dígitos)
+  const e=s.match(/^(\d)[.,](\d+)E\+?(\d+)$/i);
+  if(e){const dig=e[1]+e[2], exp=+e[3];s=dig.length-1>=exp?dig.slice(0,exp+1):'';}
+  const c=s.match(/\d{10,}/g);return c?c.join(','):'0';
+}
+// BPIN que el Sheet muestra en notación científica recortada (2,03E+12): no se puede recuperar, hay que formatear la columna
+function bpinIlegible(val){return /E\+?\d+$/i.test(String(val||'').trim())&&codigosBPIN(val)==='0';}
+// Fecha escrita en el Sheet: acepta M/D/AAAA (formato de la hoja) y también D/M/AAAA cuando el día es mayor que 12
+function fechaSheet(val){
+  const m=String(val||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if(m&&+m[1]>12&&+m[2]<=12)return`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+  const f=normFecha(val);return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(f)?f:'';
+}
+// Plazo = días entre inicio y terminación, menos la prórroga (SECOP corre la terminación con cada prórroga)
+function plazoPorFechas(ini,fin,prorroga){
+  if(!ini||!fin||ini<'1901'||fin<'1901')return'';
+  const d=Math.round((new Date(fin+'T00:00:00')-new Date(ini+'T00:00:00'))/86400000)-(prorroga||0);
+  return d>0?String(d):'';
+}
 function plazoADias(val){if(!val)return'0';const s=String(val).trim();let m=s.match(/(\d+)\s*A[ñn]o/i);if(m)return String(parseInt(m[1])*365);m=s.match(/(\d+)\s*Semana/i);if(m)return String(parseInt(m[1])*7);m=s.match(/(\d+)\s*[Mm]es/i);if(m)return String(parseInt(m[1])*30);m=s.match(/(\d+)\s*[Dd]ia/i);if(m)return m[1];if(/^\d+$/.test(s))return s;return'0';}
 function clean(v){const s=String(v||'').trim();return(s==='nan'||s==='NaN'||s==='undefined')?'':s;}
 function log(msg,tipo=''){const box=document.getElementById('log-box');const line=document.createElement('div');line.className='log-line '+tipo;line.textContent='› '+msg;box.appendChild(line);box.scrollTop=box.scrollHeight;}
@@ -940,6 +962,8 @@ async function procesar() {
     req=req||{};
     const esNuevo=idsPrev.size>0&&!idsPrev.has(secopUp);
     const r=col=>clean(req[col]||'');
+    // Si SECOP aún no publica el inicio, se usa la FECHA DE INICIO del Sheet (si no es anterior a la firma)
+    let inicioDelSheet=false;
 
     // Helpers para campos comunes de la API
     const getDA=(normal,api)=>clean(row[normal]||row[api]||'');
@@ -949,7 +973,7 @@ async function procesar() {
     const modalidad=getDA('Modalidad de Contratacion','modalidad_de_contratacion');
     const fechaFirma=normFecha(row['Fecha de Firma']||row['fecha_de_firma']||'')||normFecha(r('FECHA SUSCRIPCION CONTRATO'));
     const objeto=getDA('Objeto del Contrato','objeto_del_contrato');
-    const fechaInicio=normFecha(row['Fecha de Inicio del Contrato']||row['fecha_de_inicio_del_contrato']||'');
+    let fechaInicio=normFecha(row['Fecha de Inicio del Contrato']||row['fecha_de_inicio_del_contrato']||'');
     const duracion=getDA('Duración del contrato','duraci_n_del_contrato');
     const fechaFin=row['Fecha de Fin del Contrato']||row['fecha_de_fin_del_contrato']||'';
     const fechaLiq=row['Fecha Fin Liquidacion']||row['fecha_fin_liquidacion']||'';
@@ -974,6 +998,7 @@ async function procesar() {
     // Debug recursos en primera fila
     if(i===0) log(`Muestra recursos fila 1 — SGP:${sgp||'0'} Propios:${propios||'0'} PGN:${pgn||'0'}`,'warn');
 
+    if(!fechaInicio){const fi=fechaSheet(r('FECHA DE INICIO'));if(fi&&(!fechaFirma||fi>=fechaFirma)){fechaInicio=fi;inicioDelSheet=true;}}
     let ft=normFecha(fechaFin);if(!ft)ft='1900-01-01';
     // SECOP solo trae la fecha LÍMITE para liquidar, no la del acta: se usa únicamente si el contrato ya está liquidado
     let fl=estadoNum==='3'?normFecha(fechaLiq):'';if(!fl)fl='1800-01-01';
@@ -982,6 +1007,9 @@ async function procesar() {
     const hayAdicion=!!(adicValor||sinNoAplica(r('FECHA DE LA ADICION')));
     const prorrogaTxt=sinNoAplica(r('PRORROGA')).replace(/^0+$/,'');
     const prorrogaDias=textoADias(prorrogaTxt);
+    const diasProrroga=(parseInt(String(diasAd).replace(/[^0-9]/g,''))||0)||prorrogaDias; // SECOP primero, luego el Sheet
+    const valorAnticipo=String(Math.round(parseFloat((getDA('Valor de pago adelantado','valor_de_pago_adelantado')||'0').replace(/[^0-9.]/g,''))||0));
+    const plazoFinal=plazoPorFechas(fechaInicio,normFecha(fechaFin),diasProrroga)||plazoADias(duracion);
     const sectorial=r('SECTORIAL').toUpperCase();
     const sectorNum=mapear(sectorial,SECTOR_MAP)||'';
     // APPUI no acepta casillas vacías. Si el Sheet no trae el dato se pone un valor provisional y la fila queda para revisar:
@@ -1017,29 +1045,29 @@ async function procesar() {
       identificacionContratista:identFinal,
       nombreContratista:nombreC,
       anticipoContrato:anticipo?'SI':'NO',
-      valorPagadoAnticipo:amortizado||'0',
+      valorPagadoAnticipo:valorAnticipo, // valor del pago adelantado (no el amortizado)
       fechaPagoAnticipo:(anticipo&&fechaInicio)?fechaInicio:'1900-01-01', // APPUI: si no aplica, 1900-01-01
       fechaFirmaContrato:fechaFirma,
       objetoContrato:objeto,
       fechaInicioContrato:fechaInicio||'1900-01-01', // APPUI: si no hay dato, 1900-01-01
-      plazoContrato:plazoADias(duracion),
+      plazoContrato:plazoFinal,
       numeroAdiciones:hayAdicion?'1':'0',
       valorTotalAdiciones:adicValor||'0',
-      numeroProrrogas:prorrogaTxt?'1':'0',
-      tiempoProrrogas:String(prorrogaDias),
+      numeroProrrogas:diasProrroga?'1':'0',
+      tiempoProrrogas:String(diasProrroga),
       numeroSuspenciones:'0',
       tiempoSuspenciones:'0',
       fechaTerminaContrato:ft,
       fechaActaLiquidacion:fl,
       estadoContrato:estadoNum,
-      compromisos:listaAPPUI(r('No CDP'))||'0',
+      compromisos:listaAPPUI(r('No de RP'))||'0', // compromiso = registro presupuestal (RP)
       valorTotalSGP:sgp||'0',
       valorTotalSGR:sgr||'0',
       valorTotalPropios:propios||'0',
       valorTotalPgn:pgn||'0',
       valorTotalOtros:credito||'0',
       nroPoliza:listaAPPUI(sinNoAplica(r('NUMERO DE POLIZAS')))||'N/A', // APPUI: si no aplica, N/A
-      observaciones:'Ninguna',
+      observaciones:fechaInicio?'Ninguna':'SIN ACTA DE INICIO A LA FECHA DE CORTE',
     };
     fila._idProvisional=idProvisional;
     fila._sectorProvisional=sectorProvisional;
@@ -1048,7 +1076,10 @@ async function procesar() {
     fila._cruceDudoso=cruceDudoso;
     fila._cruceRescatado=cruceRescatado;
     fila._requiereAtencion=sectorProvisional||idProvisional||!fila.identificacionContratista||!fila.fechaFirmaContrato||cruceDudoso||cruceRescatado||!mapear(tipoDoc,TIPO_DOC_MAP)
-      ||(!!prorrogaTxt&&!prorrogaDias)||(hayAdicion&&!adicValor); // prórroga o adición que no se pudo leer
+      ||(!!prorrogaTxt&&!prorrogaDias)||(hayAdicion&&!adicValor) // prórroga o adición que no se pudo leer
+      ||(parseFloat(fila.valorTotalSGR)>0&&fila.proyectos==='0')||bpinIlegible(r('NUMERO CODIGO BPIN')) // SGR sin BPIN
+      ||(estadoNum==='1'&&ft>'1901'&&ft<new Date().toISOString().slice(0,10)) // terminó y SECOP sigue 'En ejecución'
+      ||(!!fechaInicio&&ft>'1901'&&ft<=fechaInicio); // SECOP con terminación igual o anterior al inicio
     if(sectorProvisional||idProvisional)filasManual++;
     const tieneVacio=Object.entries(fila).filter(([k])=>!k.startsWith('_')).some(([k,v])=>!v&&k!=='lineaProyecto'&&k!=='observaciones'&&k!=='fechaPagoAnticipo');
     if(tieneVacio)filasVacias++;
