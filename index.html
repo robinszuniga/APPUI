@@ -152,7 +152,7 @@ td[contenteditable="true"]:focus{outline:1px solid var(--accent);background:rgba
 <div class="header">
   <div class="header-icon">📋</div>
   <div><h1>APPUI Procesador</h1><span>Gobernación de La Guajira — DIARI / Contraloría General</span></div>
-  <div class="badge">v6.0 · 16 dic 2026</div>
+  <div class="badge">v6.1 · 16 dic 2026</div>
 </div>
 
 <div class="main">
@@ -1061,7 +1061,8 @@ async function procesar() {
     // Datos abiertos corta el objeto: si el del Sheet empieza igual y es más largo, se usa el del Sheet
     const objetoSheet=r('OBJETO'), cmpS=textoComparable(objetoSecop), cmpH=textoComparable(objetoSheet);
     const objetoCortado=!!cmpS&&cmpH.length>cmpS.length&&cmpH.startsWith(cmpS.slice(0,Math.min(60,cmpS.length)));
-    const objeto=(objetoCortado?objetoSheet:objetoSecop).replace(/\s+/g,' ').trim().slice(0,3000);
+    // El del Sheet se deja como lo publica SECOP: punto y coma en vez de coma
+    const objeto=(objetoCortado?objetoSheet.replace(/,/g,';'):objetoSecop).replace(/\s+/g,' ').trim().slice(0,3000);
     // Obra: se busca la interventoría cuyo objeto contiene el de la obra y se reporta su ID SECOP
     let interventoria='0';
     if(/^OBRA/i.test(tipoContrato)){
@@ -1325,7 +1326,7 @@ function limpiarParaCSV(fila){
   const out={};
   for(const[k,v]of Object.entries(fila)){
     if(k.startsWith('_'))continue;
-    let val=String(v||'').replace(/\|/g,'').replace(/\n|\r/g,' ').trim();
+    let val=String(v||'').replace(/\|/g,'').replace(/\n|\r/g,' ').replace(/["“”«»]/g,'').trim(); // APPUI: sin comillas
     if(k==='lineaProyecto'||k==='observaciones')val=val==='AGREGAR MANUALMENTE'?'':val;
     out[k]=val;
   }
