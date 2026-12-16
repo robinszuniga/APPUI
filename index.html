@@ -414,8 +414,12 @@ async function conectarSheets(silencioso=false) {
     const resp = await fetch(csvUrl);
     if (!resp.ok) throw new Error(`HTTP ${resp.status} — Verifica que la hoja esté publicada como CSV`);
     const text = await resp.text();
+    if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('Google devolvió una página web y no el CSV: el link no está publicado. Usa Archivo → Compartir → Publicar en la web → hoja BASE DE # AUTO → CSV');
     const rows = parseCSV(text);
     if (rows.length < 2) throw new Error('La hoja parece estar vacía o no tiene datos');
+    // Debe ser la hoja BASE DE # AUTO: sin estas columnas ningún contrato cruza y todo sale con número interno y sector provisionales
+    const faltan = ['No CONTRATO INTERNO','ID DEL CONTRATO SECOP','IDENTIFICACION','SECTORIAL'].filter(c => !rows[0].includes(c));
+    if (faltan.length) throw new Error(`El link no trae la hoja BASE DE # AUTO: faltan las columnas ${faltan.join(', ')}. La hoja publicada empieza con: ${rows[0].slice(0,5).join(' | ')}`);
 
     sheetsData = rows;
     localStorage.setItem('appui_sheets_url', urlInput);
@@ -1087,6 +1091,10 @@ async function procesar() {
   }
 
   reporteCompleto=resultado;
+  if(resultado.length&&!resultado.some(x=>x._tieneCruce)){
+    const aviso='Ningún contrato cruzó con el Google Sheet: todos quedan con número interno y sector provisionales. Revisa que el link sea el CSV publicado de la hoja BASE DE # AUTO.';
+    log('✗ '+aviso,'err');alert(aviso);
+  }
   reporteCompleto.forEach((r,i)=>r._id=i); // identificador fijo de la fila, para editar celdas
   _mesReporte=mesFiltro?`${_acumulado?'ACUMULADO':'MES'}_${anioFiltro}-${String(mesFiltro).padStart(2,'0')}`:'';
   reporteNuevos=resultado.filter(r=>r._esNuevo);
