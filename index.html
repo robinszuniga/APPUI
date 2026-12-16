@@ -357,7 +357,7 @@ const COLS_PEND=['ID Contrato','Proveedor','Proceso de Contratación','Valor','T
 const MODALIDAD_MAP={'LICITACIÓN PÚBLICA':1,'LICITACION PUBLICA':1,'LICITACION':1,'CONCURSO DE MÉRITOS':2,'CONCURSO DE MERITOS':2,'CONCURSO':2,'SELECCIÓN ABREVIADA':3,'SELECCION ABREVIADA':3,'MENOR CUANTÍA':3,'MENOR CUANTIA':3,'MÍNIMA CUANTÍA':6,'MINIMA CUANTIA':6,'CONTRATACIÓN DIRECTA':7,'CONTRATACION DIRECTA':7,'DIRECTA':7,'CONTRATACIÓN PRIVADA':10,'CONTRATACION PRIVADA':10,'RÉGIMEN ESPECIAL':11,'REGIMEN ESPECIAL':11};
 const TIPO_DOC_MAP={'CÉDULA DE CIUDADANÍA':1,'CEDULA DE CIUDADANIA':1,'CÉDULA':1,'CEDULA':1,'CC':1,'TARJETA DE IDENTIDAD':2,'TI':2,'REGISTRO CIVIL':3,'CÉDULA DE EXTRANJERÍA':4,'CEDULA DE EXTRANJERIA':4,'CE':4,'NUIP':5,'PASAPORTE':6,'NIT':7,'CARNET DIPLOMÁTICO':8,'PERMISO ESPECIAL':9,'PEP':9,'PERMISO POR PROTECCIÓN TEMPORAL':9,'PPT':9,'PERMISO POR PROTECCION TEMPORAL':9,'TARJETA DE MOVILIDAD':12,'VISA':13,'PERMISO TEMPORAL':14,'PTP':14};
 const ESTADO_MAP={'EN EJECUCIÓN':1,'EN EJECUCION':1,'EJECUCION':1,'SUSPENDIDO':2,'LIQUIDADO':3,'ADJUDICADO':4,'APROBADO':4,'REASIGNACION':5,'CEDIDO':5,'FINALIZADO':6,'TERMINADO':6,'SUSCRITO':7,'MODIFICADO':7};
-const SECTOR_MAP={'VIVIENDA':1,'EDUCACION':2,'EDUCACIÓN':2,'SECRETARÍA EDUCACION':2,'SECRETARIA EDUCACION':2,'SALUD':3,'ESEPGUA':3,'INCLUSION SOCIAL':4,'ASUNTOS INDIGENAS':4,'INDIGENA':4,'DEPORTIVO':5,'DEPORTE':5,'AGUA POTABLE':6,'SANEAMIENTO':6,'JUSTICIA':7,'JURIDICA':7,'JURÍDICA':7,'CONTROL INTERNO':7,'CONTROL INTER ADMINISTRATIVO':7,'TRANSPORTE':8,'TRANSITO':8,'OBRAS PUBLICAS':8,'OBRAS PÚBLICAS':8,'MINAS':9,'ENERGIA':9,'DEFENSA':10,'GOBIERNO':10,'AGROPECUARIO':11,'DESARROLLO ECONOMICO':11,'TECNOLOGIA':12,'TECNOLOGÍA':12,'COMERCIO':13,'TURISMO':13,'HACIENDA':14,'PLANEACION':14,'CONTRATACION':14,'CONTRATACIÓN':14,'DESPACHO':14,'SECRETARÍA GENERAL':14,'SECRETARIA GENERAL':14,'SEC. GENERAL':14,'APOYO A LA GESTION':14,'APOYO GESTION':14,'SECRETARIA DE APOYO':14,'SEC. HACIENDA':14,'OBRAS':15,'INFRAESTRUCTURA':15,'CULTURA':16,'RIESGO':16,'GENERAL':16,'OTRO':16};
+const SECTOR_MAP={'VIVIENDA':1,'EDUCACION':2,'EDUCACIÓN':2,'SECRETARÍA EDUCACION':2,'SECRETARIA EDUCACION':2,'SALUD':3,'ESEPGUA':3,'INCLUSION SOCIAL':4,'ASUNTOS INDIGENAS':4,'INDIGENA':4,'DEPORTIVO':5,'DEPORTE':5,'AGUA POTABLE':6,'SANEAMIENTO':6,'JUSTICIA':7,'JURIDICA':7,'JURÍDICA':7,'CONTROL INTERNO':7,'CONTROL DISCIPLINARIO':7,'CONTROL INTER ADMINISTRATIVO':7,'TRANSPORTE':8,'TRANSITO':8,'OBRAS PUBLICAS':8,'OBRAS PÚBLICAS':8,'MINAS':9,'ENERGIA':9,'DEFENSA':10,'GOBIERNO':10,'AGROPECUARIO':11,'DESARROLLO ECONOMICO':11,'TECNOLOGIA':12,'TECNOLOGÍA':12,'COMERCIO':13,'TURISMO':13,'HACIENDA':14,'PLANEACION':14,'CONTRATACION':14,'CONTRATACIÓN':14,'DESPACHO':14,'SECRETARÍA GENERAL':14,'SECRETARIA GENERAL':14,'SEC. GENERAL':14,'APOYO A LA GESTION':14,'APOYO GESTION':14,'SECRETARIA DE APOYO':14,'SEC. HACIENDA':14,'OBRAS':15,'INFRAESTRUCTURA':15,'CULTURA':16,'RIESGO':16,'GENERAL':16,'OTRO':16};
 const SECTOR_LABELS={'1':'Vivienda','2':'Educación','3':'Salud','4':'Inclusión Social','5':'Deportivo','6':'Agua Potable','7':'Justicia','8':'Transporte','9':'Minas/Energía','10':'Defensa','11':'Agropecuario','12':'Tecnología','13':'Comercio','14':'Gestión Pública','15':'Infraestructura','16':'Otro'};
 const COLS_PRIORITY=['idContrato','idContratoSecop','nombreContratista','identificacionContratista','sectorContrato','estadoContrato','modalidad','fechaInicioContrato','plazoContrato','valorTotalPropios','lineaProyecto','observaciones'];
 
@@ -422,6 +422,7 @@ async function conectarSheets(silencioso=false) {
     if (faltan.length) throw new Error(`El link no trae la hoja BASE DE # AUTO: faltan las columnas ${faltan.join(', ')}. La hoja publicada empieza con: ${rows[0].slice(0,5).join(' | ')}`);
 
     sheetsData = rows;
+    _ordenFechaSheet = detectarOrdenFechas(rows);
     localStorage.setItem('appui_sheets_url', urlInput);
     setSourceStatus('sheets', 'ok', `✓ ${rows.length-1} filas`);
     setSourceInfo('sheets', `✓ ${rows.length-1} registros cargados desde Google Sheets`, 'ok');
@@ -709,7 +710,9 @@ function buscarRecurso(row,...claves){
   }
   return'0';
 }
-function mapear(val,mapa){if(!val)return'';const k=String(val).trim().toUpperCase();if(mapa[k]!==undefined)return String(mapa[k]);for(const[key,v]of Object.entries(mapa)){if(k.includes(key))return String(v);}return'';}
+// Compara sin tildes: "PLANEACIÓN" = "PLANEACION"
+function sinTildes(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+function mapear(val,mapa){if(!val)return'';const k=sinTildes(String(val).trim().toUpperCase());for(const[key,v]of Object.entries(mapa)){if(sinTildes(key)===k)return String(v);}for(const[key,v]of Object.entries(mapa)){if(k.includes(sinTildes(key)))return String(v);}return'';}
 function normFecha(val){
   if(val===null||val===undefined)return'';
   if(val instanceof Date){
@@ -788,10 +791,27 @@ function codigosBPIN(val){
 }
 // BPIN que el Sheet muestra en notación científica recortada (2,03E+12): no se puede recuperar, hay que formatear la columna
 function bpinIlegible(val){return /E\+?\d+$/i.test(String(val||'').trim())&&codigosBPIN(val)==='0';}
-// Fecha escrita en el Sheet: acepta M/D/AAAA (formato de la hoja) y también D/M/AAAA cuando el día es mayor que 12
+// Orden de las fechas del Sheet ('DM' = día/mes/año, como se escribe en Colombia; 'MD' = mes/día/año).
+// Se detecta al conectar mirando las fechas que no dejan duda (un número mayor que 12).
+let _ordenFechaSheet='DM';
+function detectarOrdenFechas(rows){
+  const cols=['FECHA SUSCRIPCION CONTRATO','FECHA DE INICIO','FECHA RP','FECHA CDP','FECHA DE TERMINACIÓN'].map(c=>rows[0].indexOf(c)).filter(i=>i>=0);
+  let dm=0,md=0;
+  for(const r of rows.slice(1))for(const i of cols){
+    const m=String(r[i]||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/\d{4}$/);
+    if(m){if(+m[1]>12)dm++;else if(+m[2]>12)md++;}
+  }
+  return md>dm?'MD':'DM';
+}
+// Fecha escrita en el Sheet → AAAA-MM-DD, según el orden detectado
 function fechaSheet(val){
   const m=String(val||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if(m&&+m[1]>12&&+m[2]<=12)return`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+  if(m){
+    let [d,mo]=_ordenFechaSheet==='MD'?[m[2],m[1]]:[m[1],m[2]];
+    if(+mo>12&&+d<=12)[d,mo]=[mo,d]; // si el número no cabe como mes, está al revés
+    if(+mo<1||+mo>12||+d<1||+d>31)return'';
+    return`${m[3]}-${mo.padStart(2,'0')}-${d.padStart(2,'0')}`;
+  }
   const f=normFecha(val);return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(f)?f:'';
 }
 // Plazo = días entre inicio y terminación, menos la prórroga (SECOP corre la terminación con cada prórroga)
@@ -975,7 +995,7 @@ async function procesar() {
     const nombreC=getDA('Proveedor Adjudicado','proveedor_adjudicado');
     const tipoContrato=getDA('Tipo de Contrato','tipo_de_contrato');
     const modalidad=getDA('Modalidad de Contratacion','modalidad_de_contratacion');
-    const fechaFirma=normFecha(row['Fecha de Firma']||row['fecha_de_firma']||'')||normFecha(r('FECHA SUSCRIPCION CONTRATO'));
+    const fechaFirma=normFecha(row['Fecha de Firma']||row['fecha_de_firma']||'')||fechaSheet(r('FECHA SUSCRIPCION CONTRATO'));
     const objeto=getDA('Objeto del Contrato','objeto_del_contrato');
     let fechaInicio=normFecha(row['Fecha de Inicio del Contrato']||row['fecha_de_inicio_del_contrato']||'');
     const duracion=getDA('Duración del contrato','duraci_n_del_contrato');
